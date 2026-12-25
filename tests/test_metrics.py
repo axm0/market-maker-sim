@@ -148,6 +148,19 @@ class TestPairedComparison:
         assert cmp.mean_diff == 0.0
         assert cmp.ci_low == 0.0 and cmp.ci_high == 0.0
 
+    def test_inventory_and_risk_are_compared(self):
+        def result(seed, pnl, inv):
+            return BacktestResult(config=SimConfig(seed=seed), strategy_name="t", fills=[],
+                                  marks=[mark(0.0, 100.0, inv, 0),
+                                         mark(1.0, 100.0, -inv, round(pnl * 100) + inv * 100)],
+                                  quoted_spreads=[])
+        a = [result(i, float(i), 2) for i in range(12)]
+        b = [result(i, 2.0 * i, 5) for i in range(12)]
+        cmp = paired_comparison(a, b)
+        assert cmp.inventory_diff == cmp.inventory_ci_low == cmp.inventory_ci_high == -3.0
+        for ratio in (cmp.std_ratio, cmp.std_ratio_ci_low, cmp.std_ratio_ci_high):
+            assert np.isclose(ratio, 0.5)
+
     def test_mismatched_seeds_rejected(self):
         a = [self.result_with_final_pnl(1.0, seed=1)]
         b = [self.result_with_final_pnl(1.0, seed=2)]

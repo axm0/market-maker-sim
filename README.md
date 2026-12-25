@@ -34,34 +34,37 @@ the adverse-selection bleed in inventory PnL (pink).*
 24 seeds per strategy, identical market realizations (common random numbers),
 strategy inputs calibrated from data, not truth:
 
-| | **Avellaneda-Stoikov** (γ=0.01) | **Symmetric baseline** (±3 ticks) |
-|---|---:|---:|
-| Mean final PnL / session | **$8.93** | $7.33 |
-| Std of final PnL | **$2.43** | $3.60 |
-| **Episode Sharpe** (across seeds) | **3.67** | 2.03 |
-| Spread capture / inventory PnL | $19.34 / −$10.41 | $11.03 / −$3.69 |
-| Mean \|inventory\| | **5.9 sh** | 12.5 sh |
-| Mean quoted spread | 3.7 ticks | 6.6 ticks |
-| Volume traded | 1,154 sh | 360 sh |
-| 5s markout vs informed / vs noise | −2.4 / −0.2 ticks | −3.4 / −0.2 ticks |
+| | **Avellaneda-Stoikov** (γ=0.01) | Fixed ±1 tick | Fixed ±2 ticks | Fixed ±3 ticks |
+|---|---:|---:|---:|---:|
+| Mean final PnL / session | $8.93 | $6.08 | $9.47 | $7.33 |
+| Std of final PnL | $2.43 | $2.86 | $4.03 | $3.60 |
+| Episode Sharpe (across seeds) | 3.67 | 2.13 | 2.35 | 2.03 |
+| Spread capture / inventory PnL | $19.34 / −$10.41 | $22.72 / −$16.64 | $16.26 / −$6.80 | $11.03 / −$3.69 |
+| Mean \|inventory\| | 5.9 sh | 14.7 sh | 13.8 sh | 12.5 sh |
+| Mean quoted spread | 3.7 ticks | 2.6 ticks | 4.6 ticks | 6.6 ticks |
+| Volume traded | 1,154 sh | 1,892 sh | 764 sh | 360 sh |
+| 5s markout vs informed / vs noise | −2.4 / −0.2 ticks | −1.9 / 0.0 ticks | −2.6 / −0.1 ticks | −3.4 / −0.2 ticks |
 
 <p align="center">
   <img src="docs/figures/pnl_distributions.png" width="850"
-       alt="PnL paths and final-PnL distributions across seeds for both strategies">
+       alt="PnL paths and final-PnL distributions across seeds for each strategy">
 </p>
 
-**The reservation-price skew removes half the inventory at essentially zero
-cost in mean PnL** — same income, two-thirds the variance, nearly double the
-Sharpe. The baseline earns the spread too, but its unskewed position
-random-walks between the position limits and its PnL variance is dominated by
-inventory risk it is not paid for.
+**The reservation-price skew cuts mean inventory by more than half.** A-S holds
+8.8 fewer shares than the 1 tick quote (7.9 to 9.7), 7.9 fewer than 2 ticks
+(6.9 to 8.9) and 6.6 fewer than 3 ticks (5.0 to 8.2).
 
-The claim is stated with the right statistics: paired by seed, A-S wins **71%
-of episodes** with a mean edge of +$1.60/session (paired t = 1.70, bootstrap
-95% CI [−$0.22, +$3.36]) — so the *mean* advantage is suggestive rather than
-significant at 24 seeds, and the unambiguous, first-order difference is the
-**risk reduction**. A-S is a risk-management model, and the numbers are
-reported as exactly that rather than overclaimed.
+**Its PnL also varies less, but 24 seeds show this clearly only against
+2 ticks.** The standard deviation is 0.85 times that of the 1 tick quote (0.63
+to 1.18), 0.60 times that of 2 ticks (0.43 to 0.95) and 0.68 times that of
+3 ticks (0.48 to 1.02).
+
+**It does not earn more than the best fixed quote.** Against 2 ticks the mean
+difference is −$0.53 per session (−$2.41 to +$1.40), and A-S wins 46% of
+sessions. It earns $2.85 more than 1 tick (+$1.36 to +$4.45) and $1.60 more than
+3 ticks (−$0.22 to +$3.36).
+
+The ranges are 95% bootstrap intervals, paired by seed.
 
 ## How it works
 
@@ -148,9 +151,9 @@ Raising σ gives informed traders more edge per trade. Markouts against
 **informed** counterparties deepen monotonically (−1.4 → −5.3 ticks/share)
 while markouts against **noise** stay pinned at zero — that contrast *is*
 adverse selection, isolated in one figure. Risk-adjusted, A-S dominates in
-every regime where market making is viable (Sharpe 7.7 vs 1.8 at σ=0.005; 2.2
-vs 1.1 at σ=0.02). At σ=0.03 the mid itself becomes unreliable and fixed-γ
-passive quoting stops paying — reported as-is rather than tuned away.
+every regime where market making is viable (Sharpe 7.7 vs 4.2 for the best
+fixed quote at σ=0.005; 2.2 vs 1.1 at σ=0.02). At σ=0.03 the mid itself
+becomes unreliable and fixed-γ passive quoting stops paying — reported as-is rather than tuned away.
 
 ### What quote latency actually costs
 
@@ -173,7 +176,7 @@ re-pricing on every half-tick bounce.)
 ## Correctness
 
 The matching engine is the foundation, so it gets three layers of tests
-(76 tests total):
+(77 tests total):
 
 * **Scenario tests** — every economic rule (price priority, FIFO, partial
   fills, walking the book, price improvement, marketable limits, cancel
@@ -219,7 +222,7 @@ uv venv && uv pip install -e ".[dev,plot]"
 .venv/bin/mm-sim all
 ```
 
-`mm-sim all` (≈30s, single-threaded) regenerates every figure in
+`mm-sim all` (≈40s, single-threaded) regenerates every figure in
 `docs/figures/` and the raw numbers in `results/summary.json`. Individual
 stages: `mm-sim calibrate | episode | compare | sweep-gamma | sweep-sigma |
 sweep-latency`. Engine benchmark:
@@ -241,7 +244,7 @@ src/market_maker_sim/
 ├── metrics.py       PnL decomposition, Sharpe, markouts, summaries
 ├── plotting.py      all figures (colorblind-safe, fixed series identities)
 └── experiments.py   CLI: mm-sim {all,calibrate,episode,compare,sweep-*}
-tests/               76 tests: scenarios, differential+property, statistical
+tests/               77 tests: scenarios, differential+property, statistical
 benchmarks/          engine throughput micro-benchmark
 docs/DESIGN.md       the microstructure reasoning behind every decision
 docs/RESULTS.md      full results write-up

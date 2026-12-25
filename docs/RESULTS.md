@@ -1,6 +1,6 @@
 # Results
 
-All numbers reproduce with `mm-sim all` (≈30s, single-threaded). Default
+All numbers reproduce with `mm-sim all` (≈40s, single-threaded). Default
 market: tick $0.01, initial price $100, efficient-price volatility σ = $0.01/√s,
 600s sessions, 24 seeds per configuration, strategies compared on common random
 numbers. The strategy never sees generator truth: it runs on σ̂ = 0.0113 $/√s
@@ -18,52 +18,52 @@ k = 72.8/$). This closes the loop between the environment and the strategy's
 model class — the strategy is optimal *for a market like this one*, with
 parameters measured, not assumed.
 
-## 2. Head-to-head: A-S vs. an unskewed symmetric quoter
+## 2. Head-to-head: A-S vs. fixed symmetric quotes
 
-| | Avellaneda-Stoikov (γ=0.01) | Symmetric (±3 ticks) |
-|---|---|---|
-| Mean final PnL | **$8.93** | $7.33 |
-| Std of final PnL | **$2.43** | $3.60 |
-| Episode Sharpe (across seeds) | **3.67** | 2.03 |
-| Spread capture / inventory PnL | $19.34 / −$10.41 | $11.03 / −$3.69 |
-| Mean \|inventory\| | **5.9 sh** | 12.5 sh |
-| Mean max \|inventory\| (cap 30) | 25.6 sh | 27.5 sh |
-| Mean quoted spread | 3.7 ticks | 6.6 ticks |
-| Volume | 1154 sh | 360 sh |
-| 5s markout, all / informed / noise ($/sh) | −0.010 / **−0.024** / −0.002 | −0.012 / −0.034 / −0.002 |
+| | Avellaneda-Stoikov (γ=0.01) | Fixed ±1 tick | Fixed ±2 ticks | Fixed ±3 ticks |
+|---|---|---|---|---|
+| Mean final PnL | $8.93 | $6.08 | $9.47 | $7.33 |
+| Std of final PnL | $2.43 | $2.86 | $4.03 | $3.60 |
+| Episode Sharpe (across seeds) | 3.67 | 2.13 | 2.35 | 2.03 |
+| Spread capture / inventory PnL | $19.34 / −$10.41 | $22.72 / −$16.64 | $16.26 / −$6.80 | $11.03 / −$3.69 |
+| Mean \|inventory\| | 5.9 sh | 14.7 sh | 13.8 sh | 12.5 sh |
+| Mean max \|inventory\| (cap 30) | 25.6 sh | 29.7 sh | 29.2 sh | 27.5 sh |
+| Mean quoted spread | 3.7 ticks | 2.6 ticks | 4.6 ticks | 6.6 ticks |
+| Volume | 1154 sh | 1892 sh | 764 sh | 360 sh |
+| 5s markout, all / informed / noise ($/sh) | −0.010 / −0.024 / −0.002 | −0.008 / −0.019 / 0.000 | −0.009 / −0.026 / −0.001 | −0.012 / −0.034 / −0.002 |
 
 ![pnl distributions](figures/pnl_distributions.png)
 
 **Paired inference** (episodes share seeds, so the difference is measured on
-identical markets): A-S beats the baseline by **+$1.60/session on average and
-wins 71% of episodes**, but the bootstrap 95% CI on the mean difference is
-[−$0.22, +$3.36] — the *mean* edge is suggestive, not significant at 5% with
-24 seeds. The statistically unambiguous difference is in **risk**: one third
-less PnL standard deviation and half the inventory. That is the correct
-statement of the A-S value proposition — it is a risk-management model, and
-we report it as such rather than overclaiming the mean.
+identical markets). The ranges are bootstrap 95% intervals over 24 seeds:
+
+| A-S compared with | Mean PnL difference | Episodes won | Mean \|inventory\| difference | Ratio of PnL std |
+|---|---|---|---|---|
+| Fixed ±1 tick | +$2.85 (+1.36 to +4.45) | 79% | −8.8 sh (−9.7 to −7.9) | 0.85 (0.63 to 1.18) |
+| Fixed ±2 ticks | −$0.53 (−2.41 to +1.40) | 46% | −7.9 sh (−8.9 to −6.9) | 0.60 (0.43 to 0.95) |
+| Fixed ±3 ticks | +$1.60 (−0.22 to +3.36) | 71% | −6.6 sh (−8.2 to −5.0) | 0.68 (0.48 to 1.02) |
+
+A-S does not earn more than the best fixed quote, 2 ticks. It holds less than
+half the inventory of every fixed quote. Its PnL standard deviation is the
+lowest of the four, but with 24 seeds only the interval against 2 ticks
+excludes no difference.
 
 The economics, not just the numbers:
 
-* **A-S earns more with 33% less PnL volatility — Sharpe 3.67 vs 2.03.** Both
-  quoters are profitable (the noise flow subsidizes the market), but the
-  baseline's PnL variance is dominated by the inventory it passively
-  accumulates: with no skew, its position random-walks between the hard
-  limits (mean |q| 12.5, regularly pinned at the cap).
-* **The skew works exactly as the theory says.** A-S holds half the
-  inventory while trading 3× the volume — the reservation-price shift tilts
-  fill probabilities so the position mean-reverts, without ever crossing the
-  spread to dump risk.
-* **The decomposition shows where PnL comes from.** A-S: +$19.3 spread
-  capture, −$10.4 inventory PnL. Inventory PnL is negative for both — that
-  is adverse selection showing up in the carried position (fills correlate
-  with subsequent drift). A-S pays a larger inventory-PnL toll per dollar of
-  capture because it trades 3× more, but nets more, more stably.
+* **All four quoters are profitable** (the noise flow subsidizes the market), but
+  the fixed quotes passively accumulate inventory: with no skew, the position
+  random-walks between the hard limits (mean |q| 12.5 to 14.7).
+* **The skew works as the theory says.** The reservation-price shift tilts fill
+  probabilities so the position mean-reverts, without ever crossing the spread
+  to dump risk. A-S trades less than the 1 tick quote and more than the other two.
+* **The decomposition shows where PnL comes from.** Inventory PnL is negative for
+  all four. That is adverse selection showing up in the carried position (fills
+  correlate with subsequent drift). It costs 73% of spread capture at 1 tick,
+  54% for A-S, 42% at 2 ticks and 34% at 3 ticks.
 * **Markouts identify who you lose to.** Fills against informed counterparties
-  mark out at −2.4 ticks/share (A-S) and −3.4 (baseline); fills against noise
-  are ≈ −0.2 ticks. Adverse selection is concentrated exactly where the model
-  says it should be. A-S's shallower informed markout is a side-effect of
-  quoting tighter: it gets picked off on smaller mispricings.
+  mark out at −1.9, −2.6 and −3.4 ticks/share at 1, 2 and 3 ticks, and −2.4 for
+  A-S. Fills against noise are between 0 and −0.2 ticks. Tighter quotes get
+  picked off on smaller mispricings.
 
 A single-episode view of the mechanism (quotes hugging the mid, inventory
 mean-reverting around zero, spread capture climbing steadily while inventory
@@ -110,11 +110,13 @@ gets further through stale quotes before the book reprices. Both A-S inputs
   rises, while markouts against noise stay pinned near zero at every σ. That
   contrast *is* adverse selection, isolated in one figure.
 * **Risk-adjusted, A-S dominates in every regime where market making is
-  viable**: Sharpe 7.7 vs 1.8 (σ=0.005), 4.1 vs 2.0 (σ=0.01), 2.2 vs 1.1
-  (σ=0.02). The baseline's occasional higher *mean* (σ=0.02: $10.06 vs $7.79)
+  viable**: Sharpe 7.7 vs 4.2 for the best fixed quote (σ=0.005), 4.1 vs 2.3
+  (σ=0.01), 2.2 vs 1.1 (σ=0.02). A fixed quote sometimes has the higher *mean*:
+  2 ticks at σ=0.01 ($9.47 vs $8.53) and 3 ticks at σ=0.02 ($10.06 vs $7.79). The latter
   comes with 2.6× the standard deviation — it is being paid for unpriced
   inventory risk.
-* **σ=0.03 is an honest failure case**: A-S ≈ $0 ± 6.3, baseline $6.5 ± 12.2.
+* **σ=0.03 is a failure case**: A-S ≈ $0 ± 6.3, against
+  $6.5 ± 12.2 at 3 ticks, −$9.3 ± 11.8 at 2 and −$35.9 ± 14.1 at 1.
   With the tick, spread, and flow held fixed, volatility this high makes the
   mid itself unreliable (mid–p* gap p95 ≈ 11 ticks) and passive quoting at a
   fixed γ stops paying. A real desk would widen γ, quote wider, or pull
@@ -158,9 +160,9 @@ backtest, that leaves four orders of magnitude of headroom.
 ## 7. What the simulator demonstrates
 
 1. **Inventory skew is the cheap risk control.** Tilting quote *probabilities*
-   (reservation price) removes half to two-thirds of inventory variance at
-   nearly zero cost in mean PnL — confirmed against an identical-plumbing
-   baseline on common random numbers.
+   (reservation price) cuts mean inventory by 53% to 60% against fixed quotes
+   with identical plumbing on common random numbers, with no clear change in
+   mean PnL against the best of them (2 ticks).
 2. **Adverse selection is measurable and attributable.** Markouts split by
    counterparty pin the systematic losses on informed flow, deepening with
    σ, while noise flow is confirmed as the (near-)free revenue source.

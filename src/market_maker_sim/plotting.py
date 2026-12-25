@@ -40,7 +40,10 @@ __all__ = [
 # Fixed entity -> color assignment (Okabe-Ito).
 C = {
     "as": "#0072B2",  # Avellaneda-Stoikov
-    "sym": "#E69F00",  # symmetric baseline
+    # symmetric baselines at 1, 2 and 3 ticks: one hue, dark to light
+    "sym1": "#6B4200",
+    "sym2": "#B06F00",
+    "sym3": "#E69F00",
     "mid": "#333333",
     "efficient": "#E69F00",
     "total": "#333333",
@@ -49,6 +52,14 @@ C = {
     "bid": "#0072B2",
     "ask": "#D55E00",
     "grid": "#dddddd",
+}
+
+
+STRATEGY_STYLE = {  # name -> color, line style, marker
+    "avellaneda-stoikov": (C["as"], "-", "o"),
+    "symmetric-1-tick": (C["sym1"], ":", "s"),
+    "symmetric-2-tick": (C["sym2"], "-.", "^"),
+    "symmetric-3-tick": (C["sym3"], "--", "D"),
 }
 
 
@@ -125,35 +136,31 @@ def plot_pnl_distributions(
 ) -> Path:
     """Final-PnL distribution per strategy across seeds (strip + summary), and
     the PnL paths behind them."""
-    colors = {"avellaneda-stoikov": C["as"], "symmetric": C["sym"]}
     fig, (ax_paths, ax_dist) = plt.subplots(
-        1, 2, figsize=(11, 4), gridspec_kw={"width_ratios": [2, 1]}
+        1, 2, figsize=(12, 4), gridspec_kw={"width_ratios": [1.6, 1]}
     )
 
     for name, results in results_by_strategy.items():
-        color = colors.get(name, C["mid"])
+        color = STRATEGY_STYLE[name][0]
         for r in results:
             ax_paths.plot(r.mark_times(), r.pnl_dollars(), color=color, lw=0.7, alpha=0.35)
-        # direct label at the median endpoint
-        finals = np.array([r.pnl_dollars()[-1] for r in results])
-        ax_paths.annotate(name, xy=(results[0].mark_times()[-1], float(np.median(finals))),
-                          color=color, fontsize=9, fontweight="bold",
-                          xytext=(5, 0), textcoords="offset points")
+        ax_paths.plot([], [], color=color, lw=2, label=name)
     ax_paths.axhline(0, color=C["mid"], lw=0.8)
     ax_paths.set_xlabel("session time (s)")
     ax_paths.set_ylabel("mark-to-market PnL ($)")
     ax_paths.set_title("PnL paths across seeds", fontsize=10)
+    ax_paths.legend(loc="upper left", fontsize=8, frameon=False)
     _style(ax_paths)
 
     for i, (name, results) in enumerate(results_by_strategy.items()):
-        color = colors.get(name, C["mid"])
+        color = STRATEGY_STYLE[name][0]
         finals = np.array([r.pnl_dollars()[-1] for r in results])
         x = np.full(len(finals), i) + np.linspace(-0.12, 0.12, len(finals))
         ax_dist.scatter(x, finals, s=18, color=color, alpha=0.7, zorder=3)
         ax_dist.hlines(float(np.mean(finals)), i - 0.25, i + 0.25, color=color, lw=2.2)
     ax_dist.axhline(0, color=C["mid"], lw=0.8)
     ax_dist.set_xticks(range(len(results_by_strategy)),
-                       list(results_by_strategy), fontsize=9)
+                       [n.replace("-", "\n", 1) for n in results_by_strategy], fontsize=8)
     ax_dist.set_ylabel("final PnL ($)")
     ax_dist.set_title("final PnL by seed (bar = mean)", fontsize=10)
     _style(ax_dist)
@@ -201,22 +208,22 @@ def plot_sigma_sweep(
 ) -> Path:
     """Volatility sweep: PnL, risk-adjusted performance, and the deepening of
     informed-counterparty markouts as sigma (hence informed edge) grows."""
-    colors = {"avellaneda-stoikov": C["as"], "symmetric": C["sym"]}
     fig, (ax_pnl, ax_sh, ax_mo) = plt.subplots(1, 3, figsize=(12.5, 3.8))
     for name, summaries in summaries_by_strategy.items():
-        color = colors.get(name, C["mid"])
-        ls = "-" if name == "avellaneda-stoikov" else "--"
+        color, ls, marker = STRATEGY_STYLE[name]
         ax_pnl.errorbar(sigmas, [s.mean_final_pnl for s in summaries],
                         yerr=[s.std_final_pnl for s in summaries],
-                        color=color, ls=ls, lw=1.4, marker="o", ms=4, capsize=3,
+                        color=color, ls=ls, lw=1.4, marker=marker, ms=4, capsize=3,
                         label=name)
         ax_sh.plot(sigmas, [s.episode_sharpe for s in summaries], color=color,
-                   ls=ls, lw=1.4, marker="o", ms=4, label=name)
+                   ls=ls, lw=1.4, marker=marker, ms=4, label=name)
         ax_mo.plot(sigmas, [s.markout_5s_informed for s in summaries], color=color,
-                   ls=ls, lw=1.4, marker="o", ms=4, label=f"{name} vs informed")
+                   ls=ls, lw=1.4, marker=marker, ms=4)
         ax_mo.plot(sigmas, [s.markout_5s_noise for s in summaries], color=color,
-                   ls=":", lw=1.1, marker="s", ms=3, alpha=0.7,
-                   label=f"{name} vs noise")
+                   ls=":", lw=1.1, marker="s", ms=3, alpha=0.7)
+    ax_mo.plot([], [], color=C["mid"], lw=1.4, marker="o", ms=4, label="large: vs informed")
+    ax_mo.plot([], [], color=C["mid"], ls=":", lw=1.1, marker="s", ms=3,
+               label="small: vs noise")
     for ax, ylabel in ((ax_pnl, "final PnL ($), mean ± std"),
                        (ax_sh, "episode Sharpe (across seeds)"),
                        (ax_mo, "5s markout ($/share)")):

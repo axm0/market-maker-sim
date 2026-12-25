@@ -45,7 +45,7 @@ SIGMA_GRID = [0.005, 0.01, 0.02, 0.03]
 REQUOTE_GRID = [0.1, 0.25, 1.0, 2.5, 5.0, 10.0]
 QUOTE_SIZE = 5
 MAX_INVENTORY = 30
-BASELINE_HALF_SPREAD_TICKS = 3
+BASELINE_HALF_SPREAD_TICKS = [1, 2, 3]
 
 
 def default_config(seed: int = BASE_SEED) -> SimConfig:
@@ -77,11 +77,12 @@ def make_avellaneda_stoikov(
     )
 
 
-def make_baseline() -> SymmetricQuoter:
+def make_baseline(half_spread_ticks: int = 3) -> SymmetricQuoter:
     return SymmetricQuoter(
-        half_spread_ticks=BASELINE_HALF_SPREAD_TICKS,
+        half_spread_ticks=half_spread_ticks,
         size=QUOTE_SIZE,
         max_inventory=MAX_INVENTORY,
+        name=f"symmetric-{half_spread_ticks}-tick",
     )
 
 
@@ -150,7 +151,7 @@ def cmd_episode(sigma_hat: float, k_hat: float, seed: int = BASE_SEED) -> None:
 
 def cmd_compare(
     sigma_hat: float, k_hat: float
-) -> tuple[dict[str, StrategySummary], PairedComparison]:
+) -> tuple[dict[str, StrategySummary], dict[str, PairedComparison]]:
     from .plotting import plot_pnl_distributions
 
     cfg = default_config()
@@ -159,7 +160,8 @@ def cmd_compare(
         "avellaneda-stoikov": run_seeds(
             cfg, lambda: make_avellaneda_stoikov(cfg, GAMMA_DEFAULT, sigma_hat, k_hat)
         ),
-        "symmetric": run_seeds(cfg, make_baseline),
+        **{f"symmetric-{ticks}-tick": run_seeds(cfg, partial(make_baseline, ticks))
+           for ticks in BASELINE_HALF_SPREAD_TICKS},
     }
     summaries = {
         name: summarize(rs, max_inventory=MAX_INVENTORY) for name, rs in results.items()
@@ -168,11 +170,19 @@ def cmd_compare(
     for name, s in summaries.items():
         print(f"  {name}: 5s markout $/share — all {s.markout_5s_all:+.4f}, "
               f"vs informed {s.markout_5s_informed:+.4f}, vs noise {s.markout_5s_noise:+.4f}")
-    paired = paired_comparison(results["avellaneda-stoikov"], results["symmetric"])
-    print(f"  paired (A-S minus symmetric, {paired.n_pairs} common-random-number pairs): "
-          f"mean diff ${paired.mean_diff:+.2f}, t = {paired.t_stat:.2f}, "
-          f"bootstrap 95% CI [{paired.ci_low:+.2f}, {paired.ci_high:+.2f}], "
-          f"A-S wins {paired.share_episodes_a_wins:.0%} of episodes")
+    paired = {
+        name: paired_comparison(results["avellaneda-stoikov"], rs)
+        for name, rs in results.items() if name != "avellaneda-stoikov"
+    }
+    for name, p in paired.items():
+        print(f"  paired (A-S minus {name}, {p.n_pairs} common-random-number pairs): "
+              f"mean diff ${p.mean_diff:+.2f}, t = {p.t_stat:.2f}, "
+              f"bootstrap 95% CI [{p.ci_low:+.2f}, {p.ci_high:+.2f}], "
+              f"A-S wins {p.share_episodes_a_wins:.0%} of episodes")
+        print(f"    mean |q| diff {p.inventory_diff:+.1f} "
+              f"[{p.inventory_ci_low:+.1f}, {p.inventory_ci_high:+.1f}], "
+              f"std PnL ratio {p.std_ratio:.2f} "
+              f"[{p.std_ratio_ci_low:.2f}, {p.std_ratio_ci_high:.2f}]")
     path = plot_pnl_distributions(results, FIGURES / "pnl_distributions.png")
     print(f"  figure: {path}")
     return summaries, paired
@@ -204,7 +214,10 @@ def cmd_sweep_sigma() -> dict[str, list[StrategySummary]]:
 
     print(f"Sweeping sigma over {SIGMA_GRID} "
           f"({N_SEEDS} seeds each, re-calibrating per market)...")
-    out: dict[str, list[StrategySummary]] = {"avellaneda-stoikov": [], "symmetric": []}
+    out: dict[str, list[StrategySummary]] = {
+        "avellaneda-stoikov": [],
+        **{f"symmetric-{ticks}-tick": [] for ticks in BASELINE_HALF_SPREAD_TICKS},
+    }
     for sigma in SIGMA_GRID:
         cfg = replace(default_config(), sigma=sigma)
         # Both the fill-intensity surface and realized volatility change with
@@ -213,7 +226,8 @@ def cmd_sweep_sigma() -> dict[str, list[StrategySummary]]:
         factories: list[tuple[str, Callable[[], MarketMaker]]] = [
             ("avellaneda-stoikov",
              partial(make_avellaneda_stoikov, cfg, GAMMA_DEFAULT, sigma_hat, fit.k)),
-            ("symmetric", make_baseline),
+            *((f"symmetric-{ticks}-tick", partial(make_baseline, ticks))
+              for ticks in BASELINE_HALF_SPREAD_TICKS),
         ]
         for name, factory in factories:
             rs = run_seeds(cfg, factory)
@@ -269,7 +283,7 @@ def cmd_all() -> None:
         "calibration": {"sigma_hat": sigma_hat, "A": fit.A, "k": fit.k,
                         "r_squared": fit.r_squared},
         "compare": {k: _summary_json(v) for k, v in compare.items()},
-        "paired": paired.__dict__,
+        "paired": {k: p.__dict__ for k, p in paired.items()},
         "gamma_sweep": {"grid": GAMMA_GRID,
                         "summaries": [_summary_json(s) for s in gamma]},
         "sigma_sweep": {"grid": SIGMA_GRID,

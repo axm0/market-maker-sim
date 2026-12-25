@@ -286,7 +286,7 @@ def summarize(
 
 @dataclass(frozen=True)
 class PairedComparison:
-    """Paired inference on per-episode final PnL between two strategies run on
+    """Paired inference on per-episode results of two strategies run on
     common random numbers (episode i of both saw the same market).
 
     Because the comparison is paired, the market-realization noise that
@@ -294,7 +294,8 @@ class PairedComparison:
     this is the whole reason the harness uses common random numbers. Reported:
     the mean per-episode difference, its paired t-statistic, and a bootstrap
     95% CI on the mean difference (10,000 resamples of the difference vector;
-    no normality assumption)."""
+    no normality assumption). Bootstrap intervals are also given for the
+    difference in mean |inventory| and for the ratio of PnL standard deviations."""
 
     n_pairs: int
     mean_diff: float  # mean(final_a - final_b), dollars
@@ -302,6 +303,12 @@ class PairedComparison:
     ci_low: float  # bootstrap 95% CI on mean_diff
     ci_high: float
     share_episodes_a_wins: float
+    inventory_diff: float  # mean |inventory| of a minus b, shares
+    inventory_ci_low: float
+    inventory_ci_high: float
+    std_ratio: float  # std(final_a) / std(final_b) across seeds
+    std_ratio_ci_low: float
+    std_ratio_ci_high: float
 
 
 def paired_comparison(
@@ -310,14 +317,17 @@ def paired_comparison(
     n_boot: int = 10_000,
     seed: int = 0,
 ) -> PairedComparison:
-    """Compare final PnL of strategy a vs b, paired by seed."""
+    """Compare final PnL and inventory of strategy a vs b, paired by seed."""
     if len(results_a) != len(results_b):
         raise ValueError("paired comparison needs equal-length result lists")
     for ra, rb in zip(results_a, results_b, strict=True):
         if ra.config.seed != rb.config.seed:
             raise ValueError("results are not paired by seed")
-    diffs = np.array(
-        [ra.pnl_dollars()[-1] - rb.pnl_dollars()[-1]
+    pnl_a = np.array([r.pnl_dollars()[-1] for r in results_a])
+    pnl_b = np.array([r.pnl_dollars()[-1] for r in results_b])
+    diffs = pnl_a - pnl_b
+    inventory_diffs = np.array(
+        [np.mean(np.abs(ra.mark_inventory())) - np.mean(np.abs(rb.mark_inventory()))
          for ra, rb in zip(results_a, results_b, strict=True)]
     )
     n = len(diffs)
@@ -325,6 +335,12 @@ def paired_comparison(
     rng = np.random.default_rng(seed)
     boot = rng.choice(diffs, size=(n_boot, n), replace=True).mean(axis=1)
     lo, hi = np.percentile(boot, [2.5, 97.5])
+    pick = rng.integers(0, n, size=(n_boot, n))
+    inv_lo, inv_hi = np.percentile(inventory_diffs[pick].mean(axis=1), [2.5, 97.5])
+    with np.errstate(divide="ignore", invalid="ignore"):  # nan when b never varies
+        ratio = pnl_a.std(ddof=1) / pnl_b.std(ddof=1)
+        ratios = pnl_a[pick].std(axis=1, ddof=1) / pnl_b[pick].std(axis=1, ddof=1)
+    ratio_lo, ratio_hi = np.percentile(ratios, [2.5, 97.5])
     return PairedComparison(
         n_pairs=n,
         mean_diff=float(diffs.mean()),
@@ -332,4 +348,10 @@ def paired_comparison(
         ci_low=float(lo),
         ci_high=float(hi),
         share_episodes_a_wins=float(np.mean(diffs > 0)),
+        inventory_diff=float(inventory_diffs.mean()),
+        inventory_ci_low=float(inv_lo),
+        inventory_ci_high=float(inv_hi),
+        std_ratio=float(ratio),
+        std_ratio_ci_low=float(ratio_lo),
+        std_ratio_ci_high=float(ratio_hi),
     )

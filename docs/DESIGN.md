@@ -165,8 +165,8 @@ becomes more aggressive (sell sooner) and the bid less aggressive (buy less).
 **This is why inventory skew works**: it does not cross the spread to dump
 risk — it *tilts the probabilities* of the next fill so inventory mean-reverts
 toward zero while still earning the spread on both sides. The backtest
-verifies the effect directly: A-S mean |inventory| ≈ 5.9 vs ≈ 12.5 for the
-unskewed baseline in identical markets.
+verifies the effect directly: A-S mean |inventory| ≈ 5.9 vs ≈ 12.5 to 14.7 for
+unskewed quotes 1 to 3 ticks from the mid in identical markets.
 
 **Optimal spread**:
 
