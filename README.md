@@ -150,10 +150,31 @@ spread widens monotonically in γ, exactly as the closed forms say.
 Raising σ gives informed traders more edge per trade. Markouts against
 **informed** counterparties deepen monotonically (−1.4 → −5.3 ticks/share)
 while markouts against **noise** stay pinned at zero — that contrast *is*
-adverse selection, isolated in one figure. Risk-adjusted, A-S dominates in
-every regime where market making is viable (Sharpe 7.7 vs 4.2 for the best
-fixed quote at σ=0.005; 2.2 vs 1.1 at σ=0.02). At σ=0.03 the mid itself
+adverse selection, isolated in one figure. At σ=0.03 the mid itself
 becomes unreliable and fixed-γ passive quoting stops paying — reported as-is rather than tuned away.
+
+### A simple inventory rule beats A-S on Sharpe
+
+The fixed quotes above ignore inventory. I also tested two rules that don't: a
+fixed quote whose center moves by a set number of ticks per share held, and a
+fixed quote with a tighter position limit. For each σ I kept the setting with the
+highest Sharpe on 100 seeds, then ran it on 200 other seeds:
+
+| Sharpe across 200 seeds | σ=0.005 | σ=0.01 | σ=0.02 |
+|---|---:|---:|---:|
+| A-S, γ=0.01 | 5.26 | 3.90 | 2.01 |
+| A-S, γ tuned the same way | 5.97 | 4.16 | 2.01 |
+| Fixed quote with linear skew | **6.48** | **4.80** | 2.84 |
+| Fixed quote with a tighter limit | 6.02 | 4.48 | **3.57** |
+| Best plain fixed quote | 3.87 | 2.14 | 1.00 |
+| *A-S (γ=0.01) minus linear skew, 95%* | −2.10 to −0.42 | −1.58 to −0.26 | −1.25 to −0.43 |
+
+So the gain comes from controlling inventory, more than from the exact A-S
+formula. A-S beats every plain fixed quote on Sharpe at all three σ. The linear
+skew beats A-S at γ=0.01 at all three, but against the tuned A-S the difference
+is clear only at σ=0.02. A-S earns more per session than the linear skew at
+σ=0.005 and 0.01 ($2.04 and $2.53) and less at 0.02 ($3.43). Details are in
+[docs/RESULTS.md](docs/RESULTS.md#simple-inventory-rules-tuned-on-other-seeds).
 
 ### What quote latency actually costs
 
@@ -176,7 +197,7 @@ re-pricing on every half-tick bounce.)
 ## Correctness
 
 The matching engine is the foundation, so it gets three layers of tests
-(77 tests total):
+(83 tests total):
 
 * **Scenario tests** — every economic rule (price priority, FIFO, partial
   fills, walking the book, price improvement, marketable limits, cancel
@@ -202,8 +223,8 @@ Engineering hygiene: the whole package passes **`mypy --strict`** (typed API,
 bootstrap inference**, so reported differences are measured on identical
 markets, not across independent noise.
 
-**Throughput** (`benchmarks/bench_book.py`): ~**580k engine operations/second**
-on a mixed limit/market/cancel workload, flat from an empty book to 100k
+**Throughput** (`benchmarks/bench_book.py`): roughly **530k to 550k engine
+operations/second** on an M4 Max, on a mixed limit/market/cancel workload, flat from an empty book to 100k
 resting orders (lazy-heap best-price access, O(1) order lookup) — four orders
 of magnitude above what the simulation consumes, despite the engine
 deliberately favoring auditability over peak speed.
@@ -225,7 +246,8 @@ uv venv && uv pip install -e ".[dev,plot]"
 `mm-sim all` (≈40s, single-threaded) regenerates every figure in
 `docs/figures/` and the raw numbers in `results/summary.json`. Individual
 stages: `mm-sim calibrate | episode | compare | sweep-gamma | sweep-sigma |
-sweep-latency`. Engine benchmark:
+sweep-latency`. `mm-sim baselines` (about 12 minutes) tunes the simple inventory
+rules and writes `results/baselines.json`. Engine benchmark:
 
 ```bash
 .venv/bin/python benchmarks/bench_book.py
@@ -238,13 +260,13 @@ src/market_maker_sim/
 ├── orders.py        order & event types (integer-tick prices, frozen events)
 ├── book.py          matching engine: price-time priority, lazy heaps, eager cancels
 ├── flow.py          latent price + noise / informed / value trader populations
-├── strategy.py      Avellaneda-Stoikov + symmetric baseline
+├── strategy.py      Avellaneda-Stoikov + symmetric and linear-skew baselines
 ├── calibration.py   fit λ(δ)=Ae^(−kδ); microstructure-robust σ estimation
 ├── backtest.py      event loop, quote management, exact accounting
 ├── metrics.py       PnL decomposition, Sharpe, markouts, summaries
 ├── plotting.py      all figures (colorblind-safe, fixed series identities)
-└── experiments.py   CLI: mm-sim {all,calibrate,episode,compare,sweep-*}
-tests/               77 tests: scenarios, differential+property, statistical
+└── experiments.py   CLI: mm-sim {all,calibrate,episode,compare,sweep-*,baselines}
+tests/               83 tests: scenarios, differential+property, statistical
 benchmarks/          engine throughput micro-benchmark
 docs/DESIGN.md       the microstructure reasoning behind every decision
 docs/RESULTS.md      full results write-up

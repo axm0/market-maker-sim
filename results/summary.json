@@ -88,7 +88,10 @@
       "inventory_ci_high": -7.859409693311129,
       "std_ratio": 0.8513448768634179,
       "std_ratio_ci_low": 0.6329685634168893,
-      "std_ratio_ci_high": 1.1775383734024132
+      "std_ratio_ci_high": 1.1775383734024132,
+      "sharpe_diff": 1.541776549624767,
+      "sharpe_diff_ci_low": 0.34054651267258346,
+      "sharpe_diff_ci_high": 2.8223953150534364
     },
     "symmetric-2-tick": {
       "n_pairs": 24,
@@ -102,7 +105,10 @@
       "inventory_ci_high": -6.893659797391063,
       "std_ratio": 0.6043234580576236,
       "std_ratio_ci_low": 0.43071688048507073,
-      "std_ratio_ci_high": 0.9544704746489581
+      "std_ratio_ci_high": 0.9544704746489581,
+      "sharpe_diff": 1.318808107306662,
+      "sharpe_diff_ci_low": -0.18515233178889226,
+      "sharpe_diff_ci_high": 2.5828100788071175
     },
     "symmetric-3-tick": {
       "n_pairs": 24,
@@ -116,7 +122,10 @@
       "inventory_ci_high": -5.024211594504581,
       "std_ratio": 0.6754554414086684,
       "std_ratio_ci_low": 0.4810766900163671,
-      "std_ratio_ci_high": 1.0193497866401229
+      "std_ratio_ci_high": 1.0193497866401229,
+      "sharpe_diff": 1.6342107854211267,
+      "sharpe_diff_ci_low": 0.49979051133698654,
+      "sharpe_diff_ci_high": 2.895634837091456
     }
   },
   "gamma_sweep": {

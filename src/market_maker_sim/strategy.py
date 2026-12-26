@@ -1,4 +1,5 @@
-"""Market-making strategies: Avellaneda-Stoikov and a naive symmetric baseline.
+"""Market-making strategies: Avellaneda-Stoikov, a naive symmetric baseline, and
+the same baseline with a linear inventory skew.
 
 Avellaneda & Stoikov (2008), "High-frequency trading in a limit order book",
 solves the optimal quoting problem for a market maker with CARA utility
@@ -52,7 +53,7 @@ from typing import Protocol
 
 from .book import LimitOrderBook
 
-__all__ = ["AvellanedaStoikov", "MarketMaker", "Quote", "SymmetricQuoter"]
+__all__ = ["AvellanedaStoikov", "LinearSkewQuoter", "MarketMaker", "Quote", "SymmetricQuoter"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,6 +171,34 @@ class SymmetricQuoter:
     def quote(self, t: float, mid_ticks: float, inventory: int, book: LimitOrderBook) -> Quote:
         raw_bid = math.floor(mid_ticks - self.half_spread_ticks)
         raw_ask = math.ceil(mid_ticks + self.half_spread_ticks)
+        if raw_ask <= raw_bid:
+            raw_ask = raw_bid + 1
+        bid, ask = _clip_passive(raw_bid, raw_ask, book)
+        bid, ask = _apply_position_limit(bid, ask, inventory, self.max_inventory, self.size)
+        return Quote(bid_price=bid, ask_price=ask, size=self.size)
+
+
+@dataclass
+class LinearSkewQuoter:
+    """Fixed half-spread around a center that moves against inventory:
+    ``mid - skew_ticks_per_share * q``.
+
+    This is the simplest rule that controls inventory. It uses no volatility
+    estimate, no fill-intensity fit and no time to the horizon, so comparing it
+    with AvellanedaStoikov shows what the formula adds beyond "skew against your
+    position". With zero skew it is the SymmetricQuoter.
+    """
+
+    half_spread_ticks: int
+    skew_ticks_per_share: float
+    size: int = 5
+    max_inventory: int = 50
+    name: str = "linear-skew"
+
+    def quote(self, t: float, mid_ticks: float, inventory: int, book: LimitOrderBook) -> Quote:
+        center = mid_ticks - self.skew_ticks_per_share * inventory
+        raw_bid = math.floor(center - self.half_spread_ticks)
+        raw_ask = math.ceil(center + self.half_spread_ticks)
         if raw_ask <= raw_bid:
             raw_ask = raw_bid + 1
         bid, ask = _clip_passive(raw_bid, raw_ask, book)

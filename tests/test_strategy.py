@@ -2,11 +2,20 @@
 values, and the economic properties (skew direction, spread dynamics, limits,
 passivity) checked explicitly."""
 
+import json
 import math
 
 from market_maker_sim.book import LimitOrderBook
+from market_maker_sim.experiments import (
+    N_REPORT_SEEDS,
+    N_TUNING_SEEDS,
+    REPORT_BASE_SEED,
+    RESULTS,
+    TUNING_BASE_SEED,
+    TUNING_SIGMAS,
+)
 from market_maker_sim.orders import Side
-from market_maker_sim.strategy import AvellanedaStoikov, SymmetricQuoter
+from market_maker_sim.strategy import AvellanedaStoikov, LinearSkewQuoter, SymmetricQuoter
 
 TICK = 0.01
 
@@ -128,3 +137,41 @@ class TestSymmetricBaseline:
     def test_position_limits_still_apply(self):
         s = SymmetricQuoter(half_spread_ticks=4, size=5, max_inventory=50)
         assert s.quote(0.0, 10000.0, 50, two_sided_book()).bid_price is None
+
+
+class TestLinearSkewBaseline:
+    def test_zero_skew_is_the_symmetric_quoter(self):
+        skewed = LinearSkewQuoter(half_spread_ticks=2, skew_ticks_per_share=0.0, max_inventory=30)
+        plain = SymmetricQuoter(half_spread_ticks=2, max_inventory=30)
+        book = two_sided_book()
+        for inventory in range(-30, 31, 5):
+            for mid in (10000.0, 10000.5):
+                assert skewed.quote(0.0, mid, inventory, book) == plain.quote(
+                    0.0, mid, inventory, book
+                )
+
+    def test_center_moves_against_inventory(self):
+        s = LinearSkewQuoter(half_spread_ticks=2, skew_ticks_per_share=0.1, max_inventory=30)
+        book = two_sided_book()
+        long, short = s.quote(0.0, 10000.0, 20, book), s.quote(0.0, 10000.0, -20, book)
+        assert (long.bid_price, long.ask_price) == (9996, 10000)
+        assert (short.bid_price, short.ask_price) == (10000, 10004)
+
+    def test_position_limits_still_apply(self):
+        s = LinearSkewQuoter(half_spread_ticks=2, skew_ticks_per_share=0.1, max_inventory=30)
+        assert s.quote(0.0, 10000.0, 30, two_sided_book()).bid_price is None
+        assert s.quote(0.0, 10000.0, -30, two_sided_book()).ask_price is None
+
+
+class TestTuning:
+    def test_tuning_and_report_seeds_do_not_overlap(self):
+        tuning = range(TUNING_BASE_SEED, TUNING_BASE_SEED + N_TUNING_SEEDS)
+        report = range(REPORT_BASE_SEED, REPORT_BASE_SEED + N_REPORT_SEEDS)
+        assert not set(tuning) & set(report)
+
+    def test_saved_picks_follow_the_rule(self):
+        saved = json.loads((RESULTS / "baselines.json").read_text())
+        for sigma in TUNING_SIGMAS:
+            point = saved[f"sigma={sigma}"]
+            for family, sharpes in point["tuning_sharpe"].items():
+                assert sharpes[point["picked"][family]] == max(sharpes.values())

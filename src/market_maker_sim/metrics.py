@@ -295,7 +295,8 @@ class PairedComparison:
     the mean per-episode difference, its paired t-statistic, and a bootstrap
     95% CI on the mean difference (10,000 resamples of the difference vector;
     no normality assumption). Bootstrap intervals are also given for the
-    difference in mean |inventory| and for the ratio of PnL standard deviations."""
+    difference in mean |inventory|, for the ratio of PnL standard deviations and
+    for the difference in episode Sharpe."""
 
     n_pairs: int
     mean_diff: float  # mean(final_a - final_b), dollars
@@ -309,6 +310,9 @@ class PairedComparison:
     std_ratio: float  # std(final_a) / std(final_b) across seeds
     std_ratio_ci_low: float
     std_ratio_ci_high: float
+    sharpe_diff: float  # episode Sharpe of a minus b
+    sharpe_diff_ci_low: float
+    sharpe_diff_ci_high: float
 
 
 def paired_comparison(
@@ -339,8 +343,12 @@ def paired_comparison(
     inv_lo, inv_hi = np.percentile(inventory_diffs[pick].mean(axis=1), [2.5, 97.5])
     with np.errstate(divide="ignore", invalid="ignore"):  # nan when b never varies
         ratio = pnl_a.std(ddof=1) / pnl_b.std(ddof=1)
-        ratios = pnl_a[pick].std(axis=1, ddof=1) / pnl_b[pick].std(axis=1, ddof=1)
-    ratio_lo, ratio_hi = np.percentile(ratios, [2.5, 97.5])
+        std_a, std_b = pnl_a[pick].std(axis=1, ddof=1), pnl_b[pick].std(axis=1, ddof=1)
+        ratios = std_a / std_b
+        sharpe_diff = pnl_a.mean() / pnl_a.std(ddof=1) - pnl_b.mean() / pnl_b.std(ddof=1)
+        sharpe_diffs = pnl_a[pick].mean(axis=1) / std_a - pnl_b[pick].mean(axis=1) / std_b
+        ratio_lo, ratio_hi = np.percentile(ratios, [2.5, 97.5])
+        sharpe_lo, sharpe_hi = np.percentile(sharpe_diffs, [2.5, 97.5])
     return PairedComparison(
         n_pairs=n,
         mean_diff=float(diffs.mean()),
@@ -354,4 +362,7 @@ def paired_comparison(
         std_ratio=float(ratio),
         std_ratio_ci_low=float(ratio_lo),
         std_ratio_ci_high=float(ratio_hi),
+        sharpe_diff=float(sharpe_diff),
+        sharpe_diff_ci_low=float(sharpe_lo),
+        sharpe_diff_ci_high=float(sharpe_hi),
     )

@@ -6,6 +6,9 @@ strategy, the A-S vs baseline comparison across seeds, the risk-aversion
 sweep, the volatility sweep, and the latency sweep. Figures land in docs/figures/, and the
 numeric summaries in results/summary.json.
 
+``mm-sim baselines`` is separate because it runs 12,600 sessions: it compares A-S with
+simple inventory rules, tuned on other seeds, and writes results/baselines.json.
+
 Experimental hygiene:
 
 * Strategies are compared on **common random numbers**: episode i of every
@@ -31,7 +34,7 @@ from pathlib import Path
 from .backtest import BacktestResult, SimConfig, run_backtest, run_flow_only
 from .calibration import FillIntensityFit, calibrate_fill_intensity, estimate_sigma
 from .metrics import PairedComparison, StrategySummary, paired_comparison, summarize
-from .strategy import AvellanedaStoikov, MarketMaker, SymmetricQuoter
+from .strategy import AvellanedaStoikov, LinearSkewQuoter, MarketMaker, SymmetricQuoter
 
 ROOT = Path(__file__).resolve().parents[2]
 FIGURES = ROOT / "docs" / "figures"
@@ -46,6 +49,16 @@ REQUOTE_GRID = [0.1, 0.25, 1.0, 2.5, 5.0, 10.0]
 QUOTE_SIZE = 5
 MAX_INVENTORY = 30
 BASELINE_HALF_SPREAD_TICKS = [1, 2, 3]
+
+# mm-sim baselines. Every family gets the same treatment at every sigma: run its
+# whole grid on the tuning seeds, keep the setting with the highest episode Sharpe,
+# and report only that one on the report seeds. No seed is in both sets.
+TUNING_SIGMAS = [0.005, 0.01, 0.02]
+TUNING_BASE_SEED, N_TUNING_SEEDS = 2_000, 100
+REPORT_BASE_SEED, N_REPORT_SEEDS = 10_000, 200
+TUNING_GAMMAS = [0.005, 0.01, 0.02, 0.05]
+SKEW_GRID = [0.05, 0.1, 0.2, 0.4]  # ticks per share
+LIMIT_GRID = [5, 10, 15, 20]  # shares
 
 
 def default_config(seed: int = BASE_SEED) -> SimConfig:
@@ -86,16 +99,36 @@ def make_baseline(half_spread_ticks: int = 3) -> SymmetricQuoter:
     )
 
 
+def make_linear_skew(half_spread_ticks: int, skew: float) -> LinearSkewQuoter:
+    return LinearSkewQuoter(
+        half_spread_ticks=half_spread_ticks,
+        skew_ticks_per_share=skew,
+        size=QUOTE_SIZE,
+        max_inventory=MAX_INVENTORY,
+        name=f"linear-skew-{half_spread_ticks}-tick-{skew}",
+    )
+
+
+def make_tight_limit(half_spread_ticks: int, max_inventory: int) -> SymmetricQuoter:
+    return SymmetricQuoter(
+        half_spread_ticks=half_spread_ticks,
+        size=QUOTE_SIZE,
+        max_inventory=max_inventory,
+        name=f"symmetric-{half_spread_ticks}-tick-limit-{max_inventory}",
+    )
+
+
 def run_seeds(
     cfg: SimConfig,
     strategy_factory: Callable[[], MarketMaker],
     n_seeds: int = N_SEEDS,
+    base_seed: int = BASE_SEED,
 ) -> list[BacktestResult]:
     """Run n_seeds independent episodes. strategy_factory is called per episode
     so no state can leak across runs; seed i is shared across strategies
     (common random numbers)."""
     return [
-        run_backtest(replace(cfg, seed=BASE_SEED + i), strategy_factory())
+        run_backtest(replace(cfg, seed=base_seed + i), strategy_factory())
         for i in range(n_seeds)
     ]
 
@@ -264,6 +297,91 @@ def cmd_sweep_latency(sigma_hat: float, k_hat: float) -> list[StrategySummary]:
     return summaries
 
 
+def tuning_grid(
+    cfg: SimConfig, sigma_hat: float, k_hat: float
+) -> dict[str, dict[str, Callable[[], MarketMaker]]]:
+    """Every candidate of every family, as {family: {setting: factory}}."""
+    return {
+        "avellaneda-stoikov-tuned": {
+            f"gamma={g}": partial(make_avellaneda_stoikov, cfg, g, sigma_hat, k_hat)
+            for g in TUNING_GAMMAS
+        },
+        "linear-skew": {
+            f"{h} tick, skew {b}": partial(make_linear_skew, h, b)
+            for h in BASELINE_HALF_SPREAD_TICKS for b in SKEW_GRID
+        },
+        "tight-limit": {
+            f"{h} tick, limit {m}": partial(make_tight_limit, h, m)
+            for h in BASELINE_HALF_SPREAD_TICKS for m in LIMIT_GRID
+        },
+    }
+
+
+def cmd_baselines() -> dict[str, object]:
+    """A-S against simple inventory rules. Each family is tuned by one rule
+    (see TUNING_SIGMAS) on seeds that the reported numbers never use."""
+    t0 = _time.time()
+    out: dict[str, object] = {
+        "config": {"tuning_seeds": [TUNING_BASE_SEED, TUNING_BASE_SEED + N_TUNING_SEEDS - 1],
+                   "report_seeds": [REPORT_BASE_SEED, REPORT_BASE_SEED + N_REPORT_SEEDS - 1],
+                   "rule": "highest episode Sharpe on the tuning seeds, per sigma and family",
+                   "gamma_default": GAMMA_DEFAULT, "max_inventory": MAX_INVENTORY},
+    }
+    for sigma in TUNING_SIGMAS:
+        cfg = replace(default_config(), sigma=sigma)
+        sigma_hat, fit = calibrated_inputs(cfg, n_episodes=3)
+        print(f"sigma={sigma}: tuning on {N_TUNING_SEEDS} seeds...")
+        tuning: dict[str, dict[str, float]] = {}
+        picked: dict[str, str] = {}
+        report: dict[str, Callable[[], MarketMaker]] = {
+            "avellaneda-stoikov": partial(make_avellaneda_stoikov, cfg, GAMMA_DEFAULT,
+                                          sigma_hat, fit.k),
+        }
+        for family, candidates in tuning_grid(cfg, sigma_hat, fit.k).items():
+            tuning[family] = {
+                setting: summarize(run_seeds(cfg, factory, N_TUNING_SEEDS,
+                                             TUNING_BASE_SEED)).episode_sharpe
+                for setting, factory in candidates.items()
+            }
+            picked[family] = max(tuning[family], key=tuning[family].__getitem__)
+            report[family] = candidates[picked[family]]
+        report |= {f"symmetric-{h}-tick": partial(make_baseline, h)
+                   for h in BASELINE_HALF_SPREAD_TICKS}
+
+        results = {name: run_seeds(cfg, factory, N_REPORT_SEEDS, REPORT_BASE_SEED)
+                   for name, factory in report.items()}
+        summaries = {name: summarize(rs) for name, rs in results.items()}
+        paired = {
+            reference: {name: paired_comparison(results[reference], rs)
+                        for name, rs in results.items() if name != reference}
+            for reference in ("avellaneda-stoikov", "avellaneda-stoikov-tuned")
+        }
+        for name, s in summaries.items():
+            line = (f"  {name:<25} {picked.get(name, ''):<20} PnL {s.mean_final_pnl:6.2f} "
+                    f"± {s.std_final_pnl:5.2f}, Sharpe {s.episode_sharpe:5.2f}, "
+                    f"mean|q| {s.mean_abs_inventory:4.1f}")
+            for label, reference in (("A-S", "avellaneda-stoikov"),
+                                     ("tuned A-S", "avellaneda-stoikov-tuned")):
+                if name != reference:
+                    p = paired[reference][name]
+                    line += (f" | {label} minus this: Sharpe {p.sharpe_diff:+.2f} "
+                             f"[{p.sharpe_diff_ci_low:+.2f}, {p.sharpe_diff_ci_high:+.2f}], "
+                             f"PnL {p.mean_diff:+.2f} [{p.ci_low:+.2f}, {p.ci_high:+.2f}]")
+            print(line)
+        out[f"sigma={sigma}"] = {
+            "sigma_hat": sigma_hat, "k": fit.k, "tuning_sharpe": tuning, "picked": picked,
+            "summaries": {name: _summary_json(s) for name, s in summaries.items()},
+            "paired": {reference: {name: p.__dict__ for name, p in comparisons.items()}
+                       for reference, comparisons in paired.items()},
+        }
+    RESULTS.mkdir(exist_ok=True)
+    path = RESULTS / "baselines.json"
+    path.write_text(json.dumps(out, indent=2))
+    print(f"\nBaseline data: {path}")
+    print(f"Total runtime: {_time.time() - t0:.1f}s")
+    return out
+
+
 def cmd_all() -> None:
     t0 = _time.time()
     sigma_hat, fit = cmd_calibrate()
@@ -305,12 +423,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="market-maker-sim experiments")
     parser.add_argument("command", choices=["all", "calibrate", "episode", "compare",
                                             "sweep-gamma", "sweep-sigma",
-                                            "sweep-latency"])
+                                            "sweep-latency", "baselines"])
     args = parser.parse_args()
     if args.command == "all":
         cmd_all()
     elif args.command == "calibrate":
         cmd_calibrate()
+    elif args.command == "baselines":
+        cmd_baselines()
     else:
         sigma_hat, fit = cmd_calibrate(save=False)
         commands: dict[str, Callable[[], object]] = {

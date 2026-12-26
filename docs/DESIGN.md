@@ -54,7 +54,7 @@ with intrusive lists; eager removal was chosen deliberately because it keeps a
 stronger invariant — *everything in a queue is live* — which makes the
 matching loop simpler to reason about, and level sizes here are small. This is
 a documented correctness-over-throughput trade-off, not an oversight — and a
-measured one: `benchmarks/bench_book.py` shows ~580k ops/s on a mixed
+measured one: `benchmarks/bench_book.py` shows roughly 530k to 550k ops/s on a mixed
 workload, flat from an empty book to 100k resting orders, roughly four orders
 of magnitude above what the simulation consumes.
 
@@ -193,6 +193,11 @@ the risk term collapse — a position at the close has no time to hurt you.
 with *identical* size, limits, and clipping. It isolates exactly one variable
 — the quoting model — so the comparison attributes differences to
 reservation-price skew and spread optimization, not mechanics.
+
+**The stronger baseline** (`LinearSkewQuoter`) moves the center of that fixed quote
+by a set number of ticks per share held. It separates two questions: does
+inventory control help, and does the A-S formula help beyond that? On Sharpe, the
+first answer is yes, and I found no sign of the second (docs/RESULTS.md, section 4).
 
 ## 6. Backtest harness (`backtest.py`)
 

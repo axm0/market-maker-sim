@@ -161,6 +161,20 @@ class TestPairedComparison:
         for ratio in (cmp.std_ratio, cmp.std_ratio_ci_low, cmp.std_ratio_ci_high):
             assert np.isclose(ratio, 0.5)
 
+    def test_sharpe_difference(self):
+        rng = np.random.default_rng(1)
+        steady = [self.result_with_final_pnl(p, seed=i)
+                  for i, p in enumerate(rng.normal(5.0, 1.0, 100))]
+        wild = [self.result_with_final_pnl(p, seed=i)
+                for i, p in enumerate(rng.normal(5.0, 5.0, 100))]
+        cmp = paired_comparison(steady, wild)
+        sharpe_steady, sharpe_wild = (
+            np.mean(pnl) / np.std(pnl, ddof=1)
+            for pnl in ([r.pnl_dollars()[-1] for r in rs] for rs in (steady, wild))
+        )
+        assert np.isclose(cmp.sharpe_diff, sharpe_steady - sharpe_wild)
+        assert 0 < cmp.sharpe_diff_ci_low < cmp.sharpe_diff < cmp.sharpe_diff_ci_high
+
     def test_mismatched_seeds_rejected(self):
         a = [self.result_with_final_pnl(1.0, seed=1)]
         b = [self.result_with_final_pnl(1.0, seed=2)]

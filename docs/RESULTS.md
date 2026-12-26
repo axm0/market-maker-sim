@@ -1,6 +1,7 @@
 # Results
 
-All numbers reproduce with `mm-sim all` (≈40s, single-threaded). Default
+All numbers reproduce with `mm-sim all` (≈40s, single-threaded), except the
+tuned rules at the end of section 4, which need `mm-sim baselines`. Default
 market: tick $0.01, initial price $100, efficient-price volatility σ = $0.01/√s,
 600s sessions, 24 seeds per configuration, strategies compared on common random
 numbers. The strategy never sees generator truth: it runs on σ̂ = 0.0113 $/√s
@@ -109,9 +110,11 @@ gets further through stale quotes before the book reprices. Both A-S inputs
   counterparties deepen monotonically from −1.4 to −5.3 ticks/share as σ
   rises, while markouts against noise stay pinned near zero at every σ. That
   contrast *is* adverse selection, isolated in one figure.
-* **Risk-adjusted, A-S dominates in every regime where market making is
-  viable**: Sharpe 7.7 vs 4.2 for the best fixed quote (σ=0.005), 4.1 vs 2.3
-  (σ=0.01), 2.2 vs 1.1 (σ=0.02). A fixed quote sometimes has the higher *mean*:
+* **A-S has a higher Sharpe than every fixed quote that ignores inventory**, up
+  to σ=0.02: 7.7 vs 4.2 for the best one (σ=0.005), 4.1 vs 2.3 (σ=0.01), 2.2 vs
+  1.1 (σ=0.02). With 24 seeds the Sharpe values themselves are rough: on 200
+  other seeds the first one is 5.3 vs 3.9. Simple rules that do control inventory
+  beat A-S, see below. A fixed quote sometimes has the higher *mean*:
   2 ticks at σ=0.01 ($9.47 vs $8.53) and 3 ticks at σ=0.02 ($10.06 vs $7.79). The latter
   comes with 2.6× the standard deviation — it is being paid for unpriced
   inventory risk.
@@ -123,6 +126,62 @@ gets further through stale quotes before the book reprices. Both A-S inputs
   quotes — the model tells you *that* through its inputs, but only if you let
   γ respond to the regime. We report the fixed-γ result rather than tuning it
   away.
+
+### Simple inventory rules, tuned on other seeds
+
+The fixed quotes have no inventory control at all, so beating them does not show
+that the A-S formula is needed. `mm-sim baselines` compares A-S with two simple
+rules:
+
+* **Linear skew**: a fixed half-spread around `mid − b·q`, with b in ticks per
+  share. It uses no volatility estimate, no fill-intensity fit and no horizon.
+* **Tighter limit**: the plain fixed quote, with a hard limit of 5 to 20 shares
+  instead of 30.
+
+One tuning rule applies to every family at every σ: run the whole grid on seeds
+2000 to 2099, keep the setting with the highest Sharpe, and report only that one
+on seeds 10000 to 10199. The grids are half-spreads of 1, 2 and 3 ticks with b of
+0.05, 0.1, 0.2 and 0.4 or limits of 5, 10, 15 and 20, and for A-S γ of 0.005,
+0.01, 0.02 and 0.05. A-S also gets σ̂ and k̂ estimated again for each σ.
+
+| σ | Strategy | Setting | Mean PnL | Std | Sharpe | Mean \|q\| | A-S (γ=0.01) minus this, Sharpe | Tuned A-S minus this, Sharpe |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| 0.005 | A-S | γ=0.01 | $8.09 | $1.54 | 5.26 | 8.3 |  | +0.71 (+0.01 to +1.44) |
+| 0.005 | A-S, tuned | γ=0.05 | $7.09 | $1.19 | 5.97 | 4.5 | −0.71 (−1.44 to −0.01) |  |
+| 0.005 | Linear skew | 1 tick, skew 0.1 | $6.05 | $0.93 | 6.48 | 2.6 | −1.23 (−2.10 to −0.42) | −0.52 (−1.45 to +0.39) |
+| 0.005 | Tighter limit | 1 tick, limit 5 | $4.24 | $0.70 | 6.02 | 2.1 | −0.77 (−1.58 to −0.03) | −0.06 (−0.89 to +0.72) |
+| 0.005 | Plain fixed | 1 tick | $8.10 | $2.10 | 3.87 | 13.5 | +1.39 (+0.80 to +2.01) | +2.10 (+1.44 to +2.83) |
+| 0.005 | Plain fixed | 2 ticks | $5.69 | $2.12 | 2.68 | 12.8 | +2.58 (+2.11 to +3.10) | +3.28 (+2.70 to +3.96) |
+| 0.005 | Plain fixed | 3 ticks | $3.27 | $2.17 | 1.50 | 11.2 | +3.75 (+3.30 to +4.30) | +4.46 (+3.93 to +5.12) |
+| 0.01 | A-S | γ=0.01 | $8.57 | $2.19 | 3.90 | 6.3 |  | +0.26 (−0.39 to +0.91) |
+| 0.01 | A-S, tuned | γ=0.02 | $7.95 | $1.91 | 4.16 | 4.4 | −0.26 (−0.91 to +0.39) |  |
+| 0.01 | Linear skew | 1 tick, skew 0.1 | $6.03 | $1.26 | 4.80 | 3.0 | −0.90 (−1.58 to −0.26) | −0.64 (−1.42 to +0.12) |
+| 0.01 | Tighter limit | 1 tick, limit 10 | $6.73 | $1.50 | 4.48 | 4.4 | −0.57 (−1.30 to +0.12) | −0.31 (−1.11 to +0.45) |
+| 0.01 | Plain fixed | 1 tick | $5.75 | $4.04 | 1.42 | 14.4 | +2.48 (+1.99 to +3.03) | +2.74 (+2.29 to +3.28) |
+| 0.01 | Plain fixed | 2 ticks | $8.96 | $4.18 | 2.14 | 13.7 | +1.76 (+1.25 to +2.31) | +2.02 (+1.52 to +2.59) |
+| 0.01 | Plain fixed | 3 ticks | $7.33 | $4.25 | 1.72 | 13.2 | +2.18 (+1.72 to +2.69) | +2.44 (+1.95 to +3.01) |
+| 0.02 | A-S | γ=0.01 | $7.07 | $3.51 | 2.01 | 4.4 |  |  |
+| 0.02 | A-S, tuned | γ=0.01 | $7.07 | $3.51 | 2.01 | 4.4 |  |  |
+| 0.02 | Linear skew | 3 ticks, skew 0.1 | $10.50 | $3.70 | 2.84 | 4.5 | −0.83 (−1.25 to −0.43) | −0.83 (−1.25 to −0.43) |
+| 0.02 | Tighter limit | 3 ticks, limit 5 | $6.85 | $1.92 | 3.57 | 2.2 | −1.56 (−2.11 to −1.08) | −1.56 (−2.11 to −1.08) |
+| 0.02 | Plain fixed | 1 tick | −$10.94 | $8.61 | −1.27 | 15.9 | +3.28 (+3.00 to +3.63) | +3.28 (+3.00 to +3.63) |
+| 0.02 | Plain fixed | 2 ticks | $3.69 | $7.41 | 0.50 | 15.3 | +1.51 (+1.24 to +1.81) | +1.51 (+1.24 to +1.81) |
+| 0.02 | Plain fixed | 3 ticks | $9.00 | $9.02 | 1.00 | 14.6 | +1.02 (+0.74 to +1.32) | +1.02 (+0.74 to +1.32) |
+
+The ranges are paired bootstrap 95% intervals over the 200 seeds.
+
+* **The linear skew has a higher Sharpe than A-S with γ=0.01 at every σ.** Against
+  the tuned A-S the difference is clear only at σ=0.02. At 0.005 and 0.01 the
+  interval includes zero.
+* **A-S earns more money at low σ.** It makes $2.04 more per session than the
+  linear skew at σ=0.005 (+$1.79 to +$2.29) and $2.53 more at 0.01 (+$2.19 to
+  +$2.87), with more variance. At σ=0.02 it makes $3.43 less (−$4.12 to −$2.74).
+* **At σ=0.02 the skew rule quotes wider.** Tuning picked 3 ticks, which gave an
+  average spread of 6.9 ticks against 5.5 for A-S. I did not test how much of the
+  gap comes from that.
+* **No single simple rule is best everywhere.** The setting changes with σ, and the
+  tighter limit wins at σ=0.02. Some picks are at the edge of their grid, so a
+  wider search could still improve them.
 
 ## 5. Latency sweep: what quote staleness actually costs
 
@@ -149,7 +208,7 @@ priority; 0.25s is the sweet spot in this regime.
 
 ## 6. Engine throughput
 
-`benchmarks/bench_book.py` (M-series MacBook, CPython 3.12): **~580,000
+`benchmarks/bench_book.py` (M4 Max, CPython 3.12): **roughly 530,000 to 550,000
 operations/second** on a mixed workload (50% limit / 20% market / 30% cancel),
 flat from an empty book to 100,000 preloaded resting orders — best-price
 access is a lazy heap (O(log n)) and order lookup is O(1), so nothing scales
@@ -172,8 +231,10 @@ backtest, that leaves four orders of magnitude of headroom.
    5s (volatility-signature reasoning) fixed this — the single most
    instructive bug of the project.
 4. **Theory holds where its assumptions hold, and degrades where they don't.**
-   The exponential fill law emerges from the flow (R²=0.99) and A-S wins
-   risk-adjusted in every viable regime; at extreme σ with fixed γ, discrete
+   The exponential fill law emerges from the flow (R²=0.99), and A-S has a
+   higher Sharpe than fixed quotes without inventory control up to σ=0.02. A
+   tuned linear skew has a higher one still, so the gain comes from controlling
+   inventory more than from the exact formula. At extreme σ with fixed γ, discrete
    ticks, passivity clipping, and mid-anchoring failure break the model's
    assumptions and it says so in the PnL.
 5. **Latency costs show up where your flow model says they do.** Here,
